@@ -48,6 +48,8 @@ check ":6768 が LISTEN" 'ss -Hltn "sport = :6768" | grep -q LISTEN'
 check "展開済みツリーから起動している" '[ "$(stat -L -c %i /proc/$(systemctl show -p MainPID --value orca-serve)/exe)" = "$(stat -c %i /opt/orca/squashfs-root/orca-ide)" ]'
 check "timer が有効" 'systemctl is-enabled orca-auto-update.timer'
 check "linger が有効" '[ "$(loginctl show-user orca -p Linger --value)" = yes ]'
+check "orca コマンドで稼働中の serve に届く" 'runuser -u orca -- orca status | grep -q "^runtimeReachable: true"'
+check "orca-ide コマンドも置く" '[ "$(readlink /usr/local/bin/orca-ide)" = /opt/orca/squashfs-root/resources/bin/orca-ide ]'
 check "NRestarts=0" '[ "$(systemctl show -p NRestarts --value orca-serve)" = 0 ]'
 addr=$(cx 'ip route get 1.1.1.1' | sed -n 's/.* src \([^ ]*\).*/\1/p')
 check "既定経路のアドレス ($addr) を unit に入れる" "[ -n '$addr' ] && grep -q -- '--pairing-address $addr\$' /etc/systemd/system/orca-serve.service"
@@ -58,11 +60,11 @@ shown "Pairing URL を表示する" "Pairing URL: orca://pair?code="
 shown "ufw が閉じていれば案内する" "sudo ufw allow from"
 
 echo "=== 2. もう一度実行しても何も変わらない ==="
-before=$(cx 'systemctl show -p MainPID --value orca-serve; sha256sum /etc/systemd/system/orca-serve.service')
+before=$(cx 'systemctl show -p MainPID --value orca-serve; sha256sum /etc/systemd/system/orca-serve.service; readlink /usr/local/bin/orca')
 install_sh '--user orca --pairing-address 192.0.2.1'; rc=$?
-after=$(cx 'systemctl show -p MainPID --value orca-serve; sha256sum /etc/systemd/system/orca-serve.service')
+after=$(cx 'systemctl show -p MainPID --value orca-serve; sha256sum /etc/systemd/system/orca-serve.service; readlink /usr/local/bin/orca')
 check "再実行が成功 (rc=$rc)" "[ $rc -eq 0 ]"
-check "サービスと unit はそのまま" "[ '$before' = '$after' ]"
+check "サービスと unit と CLI はそのまま" "[ '$before' = '$after' ]"
 shown "URL は確認コマンドだけを表示する" "接続用 URL の確認:"
 if grep -qF 'Web client URL: http' "$LOG"; then echo "  NG: URL を再表示している"; FAILS=$((FAILS + 1)); fi
 
@@ -77,6 +79,14 @@ check "最新版 $latest になっている" "grep -q 'X-AppImage-Version=$lates
 cx 'systemctl start orca-auto-update.service'; rc=$?
 cx 'journalctl -u orca-auto-update -o cat --no-pager | grep orca-auto-update | tail -1'
 check "通常の実行が成功 (rc=$rc)" "[ $rc -eq 0 ]"
+check "orca コマンドが稼働中の版 ($latest) を返す" "[ \"\$(runuser -u orca -- orca --version)\" = '$latest' ]"
+
+echo "=== 4. 同名の別コマンドがあれば orca を置かない ==="
+cx 'rm /usr/local/bin/orca; printf "#!/bin/sh\n" > /usr/bin/orca; chmod +x /usr/bin/orca'
+install_sh '--user orca'; rc=$?
+check "再実行が成功 (rc=$rc)" "[ $rc -eq 0 ]"
+check "/usr/local/bin/orca を作らない" '[ ! -e /usr/local/bin/orca ]'
+shown "置かなかったことを表示する" "WARN: orca は既に /usr/bin/orca にある"
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "ALL PASSED"; else echo "$FAILS 件失敗"; exit 1; fi
