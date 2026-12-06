@@ -57,6 +57,10 @@ URL は資格情報を含むので、チャットやチケットに貼らない�
   `/usr/local/sbin/orca-auto-update` と unit を入れて timer を有効にする。設定項目は [config.example](config.example)
 - `orca serve` の unit が無ければ作って起動する。接続先は既定経路のアドレスになる。VPN など別のアドレスで
   接続するなら `--pairing-address <アドレス>` を付ける(既存の unit は変更しない)
+- Orca の CLI を `/usr/local/bin/orca` と `/usr/local/bin/orca-ide` に置く(`<BASE>/squashfs-root` 内の
+  `resources/bin/orca-ide` へのリンクなので、更新後も張り直し不要)。headless serve では Orca の画面から CLI を
+  入れられないため。`orca` という名前の別コマンド(GNOME の画面読み上げソフトなど)が既にあれば `orca` は置かず、
+  `orca-ide` を使う
 - ファイアウォールは変更しない。`orca serve` は全インタフェースの 6768 番で待ち受けるので、届く範囲を絞ること
   (ufw が有効で 6768 番を許可していなければ、許可の例を表示する)。Orca のエージェントは指定したユーザの権限
   (sudo / docker グループに入っていれば実質 root)で動く

@@ -13,9 +13,10 @@
 #   2. サービスユーザの linger を有効化(terminal daemon が user scope に移り、以後の再起動でセッションが落ちない)
 #   3. /usr/local/sbin/orca-auto-update と orca-auto-update.{service,timer} を配置
 #   4. Orca が未配置なら配置し、orca serve の unit が無ければ作って起動する
-#   5. timer を有効化
-#   6. (--update-now) 更新を専用 unit で実行し、進行を表示する
-#   7. 接続情報を表示する(起動・更新した場合は接続用 URL、そうでなければ URL を確認するコマンド)
+#   5. Orca の CLI を /usr/local/bin/orca-ide と orca に置く(同名の別コマンドがあれば置かない)
+#   6. timer を有効化
+#   7. (--update-now) 更新を専用 unit で実行し、進行を表示する
+#   8. 接続情報を表示する(起動・更新した場合は接続用 URL、そうでなければ URL を確認するコマンド)
 #
 # 注意: linger を有効にする前から動いている daemon は orca serve の cgroup 内にいるので、
 #       導入後の最初の再起動(--update-now か、初回の自動更新)でだけ、その時点のセッションが落ちる。
@@ -154,12 +155,37 @@ else
   echo "既存の Orca と $SVC をそのまま使う"
 fi
 
-echo "=== 5. timer ==="
+echo "=== 5. CLI ==="
+# 更新で入れ替わる squashfs-root を指すので、版が上がっても張り直さなくてよい
+CLI_TARGET=$BASE/squashfs-root/resources/bin/orca-ide
+link_cli() { # $1=コマンド名
+  local link=/usr/local/bin/$1 found
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$CLI_TARGET" ]; then
+    echo "既存: $link"
+    return
+  fi
+  # GNOME の画面読み上げソフト Orca(/usr/bin/orca)などを隠さない
+  found=$(command -v "$1" || true)
+  if [ -n "$found" ]; then
+    echo "WARN: $1 は既に $found にあるので置かない(Orca の CLI は $CLI_TARGET)"
+    return
+  fi
+  ln -s "$CLI_TARGET" "$link"
+  echo "作成: $link -> $CLI_TARGET"
+}
+if [ -x "$CLI_TARGET" ]; then
+  link_cli orca-ide
+  link_cli orca
+else
+  echo "WARN: $CLI_TARGET が無いので CLI を置かない"
+fi
+
+echo "=== 6. timer ==="
 systemctl enable --now orca-auto-update.timer
 systemctl list-timers --no-pager orca-auto-update.timer
 
 if [ "$UPDATE_NOW" -eq 1 ]; then
-  echo "=== 6. 今すぐ更新(専用 unit で実行。この端末が切れても更新は続く) ==="
+  echo "=== 7. 今すぐ更新(専用 unit で実行。この端末が切れても更新は続く) ==="
   journalctl -f -n 0 -o cat -u orca-auto-update-now &
   JPID=$!
   rc=0
@@ -174,7 +200,7 @@ if [ "$UPDATE_NOW" -eq 1 ]; then
   done
 fi
 
-echo "=== 7. 接続 ==="
+echo "=== 8. 接続 ==="
 URL_CMD="sudo journalctl -u $SVC -o cat | grep -E 'Web client URL|Pairing URL' | tail -2"
 URLS=""
 if [ "$SHOW_URL" -eq 1 ]; then
